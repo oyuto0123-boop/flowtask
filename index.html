@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FlowTask</title>
+  <meta name="theme-color" content="#2f9e6e" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">◆</span> FlowTask</div>
+    <button class="hint" id="open-palette" title="コマンドパレット">
+      <span>何でも入力…</span><kbd>Ctrl</kbd><kbd>K</kbd>
+    </button>
+    <button class="icon-btn mic-top" data-voice title="音声でタスク追加 (v)" aria-label="音声でタスク追加">🎙</button>
+    <div class="spacer"></div>
+    <button class="sync-pill" id="sync-pill" data-status="idle">
+      <span class="dot"></span><span class="label">ローカル</span>
+    </button>
+    <button class="icon-btn" id="open-settings" title="設定">⚙</button>
+  </header>
+
+  <main id="grid" class="grid" aria-label="ダッシュボード"></main>
+
+  <!-- コマンドパレット: タスク追加・ウィジェット操作・レイアウト変更をすべて1か所から -->
+  <dialog id="palette" class="palette">
+    <input id="palette-input" autocomplete="off" placeholder="タスクを入力 または / でコマンド (例: 明日15時 企画会議 #仕事)" />
+    <ul id="palette-list"></ul>
+    <footer><kbd>↑↓</kbd> 選択 <kbd>Enter</kbd> 実行 <kbd>Esc</kbd> 閉じる <kbd>Shift</kbd>+<kbd>Enter</kbd> 連続追加 · 画面上で <kbd>v</kbd> 音声入力</footer>
+  </dialog>
+
+  <dialog id="editor" class="modal">
+    <!-- 入力欄はタイトルだけ。あとはタップで選ぶ -->
+    <form method="dialog" id="editor-form" class="editor">
+      <input name="title" class="title-input" required autocomplete="off" placeholder="タイトル" />
+      <div class="field"><span class="lbl">状態</span><div class="chips" data-chips="status"></div></div>
+      <div class="field"><span class="lbl">日付</span><div class="chips" data-chips="date"></div></div>
+      <div class="field"><span class="lbl">時刻</span><div class="chips" data-chips="time"></div></div>
+      <div class="field"><span class="lbl">所要</span>
+        <div class="stepper">
+          <button type="button" data-step="-5" aria-label="5分減らす">−5</button>
+          <output id="dur-out"></output>
+          <button type="button" data-step="5" aria-label="5分増やす">＋5</button>
+        </div>
+        <div class="chips" data-chips="duration"></div>
+      </div>
+      <div class="field"><span class="lbl">優先度</span><div class="chips" data-chips="priority"></div></div>
+      <div class="field"><span class="lbl">タグ</span><div class="chips" data-chips="tags"></div></div>
+      <details class="notes"><summary>メモ・詳細</summary>
+        <textarea name="notes" rows="3" placeholder="メモ"></textarea>
+        <div class="row">
+          <label>日付を指定<input name="date" type="date" /></label>
+          <label>時刻を指定<input name="time" type="time" step="300" /></label>
+          <label>新しいタグ<input name="newtag" placeholder="Enterで追加" autocomplete="off" /></label>
+        </div>
+      </details>
+      <p class="sync-note" id="editor-sync"></p>
+      <menu>
+        <button type="button" class="danger" data-close="delete" id="editor-delete">削除</button>
+        <span class="spacer"></span>
+        <button type="button" data-close="cancel">キャンセル</button>
+        <button value="save" class="primary" type="submit">保存 <kbd>Enter</kbd></button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="settings" class="modal">
+    <form method="dialog">
+      <h2>設定 / Googleカレンダー連携</h2>
+      <p class="muted">アプリは常にオフラインで動作します。連携しておくと、オンラインになった瞬間に日時付きタスクがGoogleカレンダーへ自動同期され、カレンダーの予定も取り込まれます。</p>
+      <label>OAuth クライアントID<input id="set-client" placeholder="xxxx.apps.googleusercontent.com" /></label>
+      <label>カレンダーID<input id="set-cal" placeholder="primary" /></label>
+      <div class="row">
+        <button type="button" class="primary" id="btn-connect">Googleと連携 / 再接続</button>
+        <button type="button" id="btn-disconnect">連携解除</button>
+        <button type="button" id="btn-sync">今すぐ同期</button>
+      </div>
+      <p class="sync-note" id="settings-status"></p>
+      <h3>データ</h3>
+      <div class="row">
+        <button type="button" id="btn-export">バックアップを書き出す</button>
+        <label class="file-btn">読み込む<input type="file" id="btn-import" accept="application/json" hidden /></label>
+        <button type="button" id="btn-reset-layout">ダッシュボードを空にする</button>
+      </div>
+      <menu><span class="spacer"></span><button value="close" class="primary">閉じる</button></menu>
+    </form>
+  </dialog>
+
+  <div id="voice-bar" class="voice-bar" role="status" aria-live="polite">
+    <button class="voice-dot" data-voice title="停止">●</button>
+    <div><div class="heard"></div><div class="pv"></div></div>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

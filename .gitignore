@@ -1,0 +1,10 @@
+# ローカル開発用の設定
+.claude/
+
+# バックアップ(個人のタスクデータ)
+flowtask-*.json
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
