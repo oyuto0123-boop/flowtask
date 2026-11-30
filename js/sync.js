@@ -96,7 +96,18 @@ function toEvent(t) {
     description: [t.notes, t.tags.map((x) => '#' + x).join(' ')].filter(Boolean).join('\n\n'),
     extendedProperties: { private: { flowtaskId: t.id } },
   };
-  if (t.time) {
+  const multi = t.endDate && t.endDate > t.date;
+  if (multi && t.time && t.endTime) {
+    // 期間+時刻: 「12/1 9:00 〜 12/3 18:00」の通しの予定
+    const start = new Date(`${t.date}T${t.time}:00`);
+    const end = new Date(`${t.endDate}T${t.endTime}:00`);
+    ev.start = { dateTime: start.toISOString(), timeZone: TZ };
+    ev.end = { dateTime: end.toISOString(), timeZone: TZ };
+  } else if (multi) {
+    // 期間のみ: 複数日の終日予定(Googleの終了日は「翌日」で指定する決まり)
+    ev.start = { date: t.date };
+    ev.end = { date: addDays(t.endDate, 1) };
+  } else if (t.time) {
     const start = new Date(`${t.date}T${t.time}:00`);
     const end = new Date(start.getTime() + (t.duration || 30) * 60_000);
     ev.start = { dateTime: start.toISOString(), timeZone: TZ };
@@ -151,6 +162,11 @@ async function pull() {
     const end = allDay ? null : new Date(ev.end.dateTime);
     const date = allDay ? ev.start.date : localYmd(start);
     const time = allDay ? null : hm(start);
+    // 複数日にまたがる予定 → 期間(終了日)。終日予定の end.date は翌日なので1日戻す
+    let endDate = allDay ? addDays(ev.end.date, -1) : localYmd(end);
+    if (!allDay && hm(end) === '00:00' && endDate > date) endDate = addDays(endDate, -1);
+    if (endDate <= date) endDate = null;
+    const endTime = !allDay && endDate ? hm(end) : null;
     const ownId = ev.extendedProperties?.private?.flowtaskId;
     if (ownId) {
       // カレンダー側で日時やタイトルを動かした場合はタスクに反映(双方向)
@@ -158,15 +174,15 @@ async function pull() {
       if (t && t.syncState === 'synced' && Date.parse(ev.updated) > (t.syncedAt || 0) + 3000) {
         await updateTask(t.id, {
           title: (ev.summary || t.title).replace(/^✓ /, ''),
-          date, time,
-          duration: allDay ? t.duration : Math.round((end - start) / 60_000),
+          date, time: endDate && allDay ? t.time : time, endDate, endTime,
+          duration: allDay || endDate ? t.duration : Math.round((end - start) / 60_000),
           syncedAt: Date.now(),
         }, { fromRemote: true });
       }
       continue;
     }
     external.push({
-      id: ev.id, title: ev.summary || '(予定)', date, time, allDay,
+      id: ev.id, title: ev.summary || '(予定)', date, endDate, time, allDay,
       end: allDay ? null : hm(end), link: ev.htmlLink,
     });
   }

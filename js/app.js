@@ -1,5 +1,5 @@
 import { state, load, subscribe, addTask, updateTask, deleteTask, saveLayout, saveSettings, setMutationHook, visibleTasks, DEFAULT_LAYOUT, statusOf } from './store.js';
-import { parseQuickInput, formatDate, formatDuration, today, addDays } from './parser.js';
+import { parseQuickInput, formatDate, formatRange, spanDays, formatDuration, today, addDays } from './parser.js';
 import { voiceSupported, listen, isListening } from './voice.js';
 import { initDatabase } from './dbview.js';
 import { initGallery, openGallery, sizeLabel } from './gallery.js';
@@ -80,7 +80,7 @@ async function quickAdd(text) {
   const p = parseQuickInput(text);
   if (!p.title) return;
   const t = await addTask(p);
-  toast(`追加: ${t.title}${t.date ? ` — ${formatDate(t.date)}${t.time ? ' ' + t.time : ''}` : ''}${t.duration ? ` (${formatDuration(t.duration)})` : ''}`,
+  toast(`追加: ${t.title}${t.date ? ` — ${formatRange(t.date, t.endDate)}${t.time ? ' ' + t.time : ''}` : ''}${t.duration ? ` (${formatDuration(t.duration)})` : ''}`,
     () => deleteTask(t.id));
   return t;
 }
@@ -201,8 +201,11 @@ grid.addEventListener('drop', (e) => {
   else if (wEl) date = WIDGETS[state.layout.find((w) => w.id === wEl.dataset.wid).type].dropDate();
   else return;
   const task = state.tasks.find((t) => t.id === id);
-  updateTask(id, date ? { date } : { date: null, time: null });
-  toast(`${task.title} → ${date ? formatDate(date) : 'インボックス'}`);
+  // 期間のあるタスクは長さを保ったまま移動
+  const len = task.date ? spanDays(task.date, task.endDate) : 1;
+  const endDate = date && len > 1 ? addDays(date, len - 1) : null;
+  updateTask(id, date ? { date, endDate } : { date: null, time: null, endDate: null, endTime: null });
+  toast(`${task.title} → ${date ? formatRange(date, endDate) : 'インボックス'}`);
 });
 
 // リサイズ(右下ハンドル)
@@ -365,6 +368,16 @@ function renderEditor() {
   form.querySelector('[data-chips="date"]').innerHTML =
     dates.filter(([, v], i) => dates.findIndex(([, w]) => w === v) === i).map(([l, v]) => chip('date', v, l, draft.date === v)).join('') + chip('date', '', 'なし', !draft.date);
 
+  // 期間: 開始日から何日間か。終了日を直接選ぶのは「詳細」から
+  const span = draft.date ? spanDays(draft.date, draft.endDate) : 1;
+  const spans = [[1, '1日だけ'], [2, '2日間'], [3, '3日間'], [5, '5日間'], [7, '1週間'], [14, '2週間']];
+  if (!spans.some(([n]) => n === span)) spans.push([span, `${span}日間`]);
+  form.querySelector('[data-chips="span"]').innerHTML =
+    spans.map(([n, l]) => chip('span', n, l, span === n)).join('') + chip('enddate', '', '終了日を選ぶ…', false);
+  $('#period-note').textContent = draft.endDate
+    ? `📅 ${formatRange(draft.date, draft.endDate)}(${span}日間)${draft.time && draft.endTime ? ` ${draft.time}〜${draft.endTime}` : draft.time ? ' — 終了時刻も入れると時間指定の予定になります(詳細から)' : ' — 終日の予定としてカレンダーに入ります'}`
+    : '';
+
   const now = nowRounded();
   const times = [...TIME_CHIPS];
   if (draft.time && !times.includes(draft.time)) times.unshift(draft.time);
@@ -384,6 +397,17 @@ function renderEditor() {
 
   form.date.value = draft.date || '';
   form.time.value = draft.time || '';
+  form.endDate.value = draft.endDate || '';
+  form.endDate.min = draft.date || '';
+  form.endTime.value = draft.endTime || '';
+}
+
+/** 開始日を動かしたら、期間の長さを保ったまま終了日もずらす */
+function setStartDate(v) {
+  const len = draft.date ? spanDays(draft.date, draft.endDate) : 1;
+  draft.date = v || null;
+  if (!v) { draft.time = null; draft.endDate = null; draft.endTime = null; return; }
+  draft.endDate = len > 1 ? addDays(v, len - 1) : null;
 }
 
 form.addEventListener('click', (e) => {
@@ -399,7 +423,20 @@ form.addEventListener('click', (e) => {
   if (!c) return;
   const { k, v } = c.dataset;
   if (k === 'status') draft.status = v;
-  else if (k === 'date') { draft.date = v || null; if (!v) draft.time = null; }
+  else if (k === 'date') setStartDate(v);
+  else if (k === 'span') {
+    if (!draft.date) draft.date = today();
+    const n = Number(v);
+    draft.endDate = n > 1 ? addDays(draft.date, n - 1) : null;
+    if (n <= 1) draft.endTime = null;
+  } else if (k === 'enddate') {
+    if (!draft.date) draft.date = today();
+    form.querySelector('details').open = true;
+    renderEditor();
+    form.endDate.focus();
+    form.endDate.showPicker?.();
+    return;
+  }
   else if (k === 'time') { draft.time = v || null; if (v && !draft.date) draft.date = today(); }
   else if (k === 'duration') draft.duration = v ? Number(v) : null;
   else if (k === 'priority') draft.priority = Number(v);
@@ -407,7 +444,18 @@ form.addEventListener('click', (e) => {
   else if (k === 'newtag') { form.querySelector('details').open = true; form.newtag.focus(); return; }
   renderEditor();
 });
-form.date.addEventListener('change', () => { draft.date = form.date.value || null; if (!draft.date) draft.time = null; renderEditor(); });
+form.date.addEventListener('change', () => { setStartDate(form.date.value); renderEditor(); });
+form.endDate.addEventListener('change', () => {
+  const v = form.endDate.value;
+  if (v && !draft.date) draft.date = v;
+  draft.endDate = v && v > draft.date ? v : null;
+  if (!draft.endDate) draft.endTime = null;
+  renderEditor();
+});
+form.endTime.addEventListener('change', () => {
+  draft.endTime = form.endTime.value ? roundTime(form.endTime.value) : null;
+  renderEditor();
+});
 form.time.addEventListener('change', () => {
   draft.time = form.time.value ? roundTime(form.time.value) : null;
   if (draft.time && !draft.date) draft.date = today();
@@ -430,7 +478,8 @@ function openNewTask(preset = {}) {
 function openEditor(task) {
   editing = task;
   draft = {
-    date: task.date, time: task.time, duration: task.duration, priority: task.priority, tags: [...task.tags],
+    date: task.date, time: task.time, endDate: task.endDate || null, endTime: task.endTime || null,
+    duration: task.duration, priority: task.priority, tags: [...task.tags],
     status: task.isNew ? task.status || state.schema.status[0].name : statusOf(task),
   };
   form.title.value = task.title;
@@ -456,21 +505,26 @@ editor.addEventListener('close', async () => {
     // タイトルに書いた日時・タグも拾う(タップで選んだ値が優先)
     const p = parseQuickInput(form.title.value);
     const date = draft.date || p.date;
+    const endDate = draft.date ? draft.endDate : p.endDate;
     const created = await addTask({
       title: p.title || form.title.value.trim(),
       date, time: date ? draft.time || p.time : null,
+      endDate: date ? endDate : null,
+      endTime: endDate ? (draft.date ? draft.endTime : p.endTime) : null,
       duration: draft.duration || p.duration,
       tags: [...new Set([...draft.tags, ...p.tags])],
       priority: draft.priority || p.priority,
       status: draft.status, props: t.props, notes: form.notes.value,
     });
-    toast(`追加: ${created.title}${created.date ? ` — ${formatDate(created.date)}${created.time ? ' ' + created.time : ''}` : ''}`, () => deleteTask(created.id));
+    toast(`追加: ${created.title}${created.date ? ` — ${formatRange(created.date, created.endDate)}${created.time ? ' ' + created.time : ''}` : ''}`, () => deleteTask(created.id));
   } else if (action === 'save') {
     await updateTask(t.id, {
       status: draft.status,
       title: form.title.value.trim() || t.title,
       date: draft.date || null,
       time: draft.date ? draft.time || null : null,
+      endDate: draft.date ? draft.endDate || null : null,
+      endTime: draft.date && draft.endDate ? draft.endTime || null : null,
       duration: draft.duration || null,
       tags: draft.tags,
       priority: draft.priority,

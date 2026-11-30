@@ -3,7 +3,7 @@ import {
   state, visibleTasks, updateTask, addTask, statusOf, DONE_STATUS,
   addProp, removeProp, saveSchema, saveLayout, ensureOption, COLORS,
 } from './store.js';
-import { today, addDays, formatDate, formatDuration, parseYmd, parseQuickInput, ymd } from './parser.js';
+import { today, addDays, formatDate, formatRange, spanDays, coversDay, formatDuration, parseYmd, parseQuickInput, ymd } from './parser.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let hooks = { openEditor: () => {}, openNew: () => {}, toast: () => {} };
@@ -29,7 +29,12 @@ const colByKey = (key) => columns().find((c) => c.key === key);
 const getVal = (t, col) => (col.prop ? t.props?.[col.prop.id] : col.key === 'status' ? statusOf(t) : t[col.key]);
 function setVal(t, col, v) {
   if (col.prop) return updateTask(t.id, { props: { [col.prop.id]: v } });
-  if (col.key === 'date' && !v) return updateTask(t.id, { date: null, time: null });
+  if (col.key === 'date' && !v) return updateTask(t.id, { date: null, time: null, endDate: null, endTime: null });
+  if (col.key === 'date') {
+    // 期間の長さを保ったまま開始日を動かす
+    const len = t.date ? spanDays(t.date, t.endDate) : 1;
+    return updateTask(t.id, { date: v, endDate: len > 1 ? addDays(v, len - 1) : null });
+  }
   if (col.key === 'time' && v && !t.date) return updateTask(t.id, { time: v, date: today() });
   return updateTask(t.id, { [col.key]: v });
 }
@@ -44,7 +49,7 @@ function cellHtml(t, col) {
   switch (col.type) {
     case 'title': return `<span class="t-title" data-edit-title>${esc(t.title)}</span><button class="open-btn" data-open="${t.id}">開く</button>`;
     case 'status': return statusPill(v);
-    case 'date': return v ? `<span class="${v < today() && !t.done ? 'overdue' : ''}">${formatDate(v)}</span>` : '';
+    case 'date': return v ? `<span class="${(t.endDate || v) < today() && !t.done ? 'overdue' : ''}">${formatRange(v, t.endDate)}</span>` : '';
     case 'time': return v || '';
     case 'duration': return v ? formatDuration(v) : '';
     case 'priority': return v ? pill(PRI[v].name, PRI[v].color) : '';
@@ -148,7 +153,7 @@ function renderBoard(w) {
 
 function cardHtml(t, groupCol) {
   const meta = [
-    t.date ? `<span class="${t.date < today() && !t.done ? 'overdue' : ''}">📅 ${formatDate(t.date)}${t.time ? ' ' + t.time : ''}</span>` : '',
+    t.date ? `<span class="${(t.endDate || t.date) < today() && !t.done ? 'overdue' : ''}">📅 ${formatRange(t.date, t.endDate)}${t.time ? ' ' + t.time : ''}</span>` : '',
     t.duration ? `<span>⏱ ${formatDuration(t.duration)}</span>` : '',
     groupCol.key !== 'status' ? statusPill(statusOf(t)) : '',
     groupCol.key !== 'priority' && t.priority ? pill(PRI[t.priority].name, PRI[t.priority].color) : '',
@@ -171,12 +176,15 @@ function renderCalendar(w) {
     ${'日月火水木金土'.split('').map((d, i) => `<div class="mh ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</div>`).join('')}
     ${cells.map((d) => {
       const date = parseYmd(d);
-      const items = list.filter((t) => t.date === d);
-      const events = state.events.filter((e) => e.date === d);
+      // 期間のあるタスク・予定は、含まれるすべての日に帯として出す(長いものを上に)
+      const items = list.filter((t) => coversDay(t, d))
+        .sort((a, b) => spanDays(b.date, b.endDate) - spanDays(a.date, a.endDate) || a.date.localeCompare(b.date));
+      const events = state.events.filter((e) => coversDay(e, d));
+      const part = (x) => (!x.endDate || x.endDate <= x.date ? '' : x.date === d ? 'span-start' : x.endDate === d ? 'span-end' : 'span-mid');
       return `<div class="mc ${date.getMonth() + 1 !== m ? 'other' : ''} ${d === t0 ? 'is-today' : ''}" data-drop-date="${d}">
         <div class="mc-head"><span class="dn">${date.getDate()}</span><button class="mc-add" data-mcadd="${d}" title="この日にタスク・予定を追加">＋</button></div>
-        ${events.map((e) => `<div class="mc-ev" title="Googleカレンダー">${e.allDay ? '' : e.time + ' '}${esc(e.title)}</div>`).join('')}
-        ${items.map((t) => `<div class="mc-item ${t.done ? 'is-done' : ''} c-${optColor(state.schema.status, statusOf(t))}" draggable="true" data-task="${t.id}" data-action="edit">${t.time ? `<b>${t.time}</b> ` : ''}${esc(t.title)}</div>`).join('')}
+        ${events.map((e) => `<div class="mc-ev ${part(e)}" title="Googleカレンダー">${e.allDay || e.date !== d ? '' : e.time + ' '}${esc(e.title)}</div>`).join('')}
+        ${items.map((t) => `<div class="mc-item ${part(t)} ${t.done ? 'is-done' : ''} c-${optColor(state.schema.status, statusOf(t))}" draggable="true" data-task="${t.id}" data-action="edit" title="${esc(t.title)} ${esc(formatRange(t.date, t.endDate))}">${t.time && t.date === d ? `<b>${t.time}</b> ` : ''}${esc(t.title)}</div>`).join('')}
       </div>`;
     }).join('')}
   </div>`;
@@ -231,7 +239,14 @@ function cellPop(task, col) {
         case 'date': {
           const t0 = today(), dow = new Date().getDay();
           const opts = [['今日', t0], ['明日', addDays(t0, 1)], ['明後日', addDays(t0, 2)], ['週末', addDays(t0, (6 - dow + 7) % 7)], ['来週', addDays(t0, (8 - dow) % 7 || 7)]];
-          return `<div class="plist row">${opts.map(([l, d]) => chipBtn('set', d, l, v === d)).join('')}${chipBtn('clear', '', 'なし')}</div><input type="date" data-pinput value="${v || ''}" />`;
+          const cur = t();
+          const len = v ? spanDays(v, cur.endDate) : 1;
+          return `<div class="pop-title">開始日</div>
+            <div class="plist row">${opts.map(([l, d]) => chipBtn('set', d, l, v === d)).join('')}${chipBtn('clear', '', 'なし')}</div>
+            <input type="date" data-pinput value="${v || ''}" />
+            <div class="pop-title">期間</div>
+            <div class="plist row">${[[1, '1日だけ'], [2, '2日間'], [3, '3日間'], [5, '5日間'], [7, '1週間']].map(([n, l]) => chipBtn('span', n, l, len === n)).join('')}</div>
+            <label class="pop-title">終了日<input type="date" data-pend value="${cur.endDate || ''}" min="${v || ''}" /></label>`;
         }
         case 'time':
           return `<div class="plist row">${['09:00', '10:00', '12:00', '13:00', '15:00', '17:00', '19:00'].map((x) => chipBtn('set', x, x, v === x)).join('')}${chipBtn('clear', '', '未定')}</div><input type="time" step="300" data-pinput value="${v || ''}" />`;
@@ -250,7 +265,15 @@ function cellPop(task, col) {
       if (col.type === 'duration' && action === 'set') value = Number(value);
       if (action === 'set') { await setVal(t(), col, value); closePop(); }
       else if (action === 'clear') { await setVal(t(), col, col.type === 'multi' || col.type === 'tags' ? [] : null); closePop(); }
-      else if (action === 'step') {
+      else if (action === 'span' || action === 'end') {
+        // 期間: 日数ボタン or 終了日の直接指定
+        const task = t();
+        const start = task.date || today();
+        let end = action === 'span' ? (Number(value) > 1 ? addDays(start, Number(value) - 1) : null) : value || null;
+        if (end && end <= start) end = null;
+        await updateTask(task.id, { date: start, endDate: end, ...(end ? {} : { endTime: null }) });
+        drawPop();
+      } else if (action === 'step') {
         const n = Math.max(0, Math.min(720, (cur || 0) + Number(value)));
         await setVal(t(), col, n || null); drawPop();
       } else if (action === 'toggle') {
@@ -345,6 +368,7 @@ pop.addEventListener('input', (e) => {
 });
 pop.addEventListener('change', (e) => {
   if (e.target.matches('[data-pinput][type=date]')) popCtx?.input(e.target.value);
+  if (e.target.matches('[data-pend]')) popCtx?.act('end', e.target.value);
 });
 
 // ---------- グリッド上のイベント ----------

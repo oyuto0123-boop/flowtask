@@ -1,6 +1,6 @@
 // ダッシュボードのウィジェット定義
 import { state, visibleTasks } from './store.js';
-import { today, addDays, formatDate, parseYmd, formatDuration } from './parser.js';
+import { today, addDays, formatDate, formatRange, coversDay, parseYmd, formatDuration } from './parser.js';
 import { renderDatabase } from './dbview.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,11 +13,12 @@ const byWhen = (a, b) =>
 const open = () => visibleTasks().filter((t) => !t.done);
 
 export function taskItem(t, { showDate = true } = {}) {
-  const overdue = t.date && t.date < today() && !t.done;
+  const overdue = t.date && (t.endDate || t.date) < today() && !t.done;
   const sync = t.syncState === 'pending' ? '<span class="sync-flag" title="同期待ち">⟳</span>'
     : t.syncState === 'synced' ? '<span class="sync-flag ok" title="Googleカレンダーと同期済み">✓</span>' : '';
   const meta = [
-    showDate && t.date ? `<span class="${overdue ? 'overdue' : ''}">${formatDate(t.date)}</span>` : '',
+    showDate && t.date ? `<span class="${overdue ? 'overdue' : ''}">${formatRange(t.date, t.endDate)}</span>` : '',
+    !showDate && t.endDate ? `<span class="span-tag">↔ ${formatRange(t.date, t.endDate)}</span>` : '',
     t.time || t.duration ? `<span>${t.time || ''}${t.time && t.duration ? '・' : ''}${t.duration ? formatDuration(t.duration) : ''}</span>` : '',
     ...t.tags.map((x) => `<span class="tag">#${esc(x)}</span>`),
   ].filter(Boolean).join('');
@@ -53,7 +54,7 @@ export const WIDGETS = {
       const t = today();
       const tasks = open().filter((x) => x.date && x.date <= t).sort(byWhen);
       const doneToday = visibleTasks().filter((x) => x.done && x.doneAt && new Date(x.doneAt).toDateString() === new Date().toDateString());
-      const events = state.events.filter((e) => e.date === t);
+      const events = state.events.filter((e) => coversDay(e, t));
       return eventsList(events) + list(tasks, { showDate: true }, '今日のタスクはありません 🎉') +
         (doneToday.length ? `<details class="done-box"><summary>完了 ${doneToday.length}</summary>${list(doneToday, {}, '')}</details>` : '');
     },
@@ -76,8 +77,8 @@ export const WIDGETS = {
       const days = Array.from({ length: 7 }, (_, i) => addDays(t, i));
       return `<div class="week">${days.map((d) => {
         const date = parseYmd(d);
-        const tasks = visibleTasks().filter((x) => x.date === d).sort(byWhen);
-        const events = state.events.filter((e) => e.date === d);
+        const tasks = visibleTasks().filter((x) => coversDay(x, d)).sort(byWhen);
+        const events = state.events.filter((e) => coversDay(e, d));
         const wd = date.getDay();
         return `<section class="day ${d === t ? 'is-today' : ''} ${wd === 0 ? 'sun' : wd === 6 ? 'sat' : ''}" data-drop-date="${d}">
           <h4>${date.getMonth() + 1}/${date.getDate()} <small>${'日月火水木金土'[wd]}</small></h4>
@@ -99,7 +100,7 @@ export const WIDGETS = {
     render() {
       const all = visibleTasks();
       const t = today();
-      const overdue = all.filter((x) => !x.done && x.date && x.date < t).length;
+      const overdue = all.filter((x) => !x.done && x.date && (x.endDate || x.date) < t).length;
       const pending = state.tasks.filter((x) => x.syncState === 'pending').length;
       const days = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6));
       const counts = days.map((d) => all.filter((x) => x.done && x.doneAt && ymdOf(x.doneAt) === d).length);
@@ -118,9 +119,9 @@ export const WIDGETS = {
     title: 'Google予定(今後)',
     render() {
       const t = today();
-      const ev = state.events.filter((e) => e.date >= t).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 30);
+      const ev = state.events.filter((e) => (e.endDate || e.date) >= t).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 30);
       if (!ev.length) return `<p class="empty">${state.sync.connected || localStorage.getItem('flowtask.linked') ? '予定はありません' : '設定からGoogleカレンダーと連携すると表示されます'}</p>`;
-      return `<ul class="events">${ev.map((e) => `<li><span class="when">${formatDate(e.date)} ${e.allDay ? '終日' : e.time}</span>${esc(e.title)}</li>`).join('')}</ul>`;
+      return `<ul class="events">${ev.map((e) => `<li><span class="when">${formatRange(e.date, e.endDate)} ${e.allDay ? '終日' : e.time}</span>${esc(e.title)}</li>`).join('')}</ul>`;
     },
   },
 };

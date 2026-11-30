@@ -248,6 +248,16 @@ dialog::backdrop { background: rgb(0 0 0 / .3); }
 .mc-ev { background: color-mix(in srgb, var(--event) 14%, transparent); color: var(--event); cursor: default; }
 .mc-new { width: 100%; font: inherit; font-size: 11px; padding: 2px 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--panel); color: var(--text); outline: none; }
 
+/* 期間(複数日)の帯表示 */
+.mc-item.span-start, .mc-ev.span-start { border-radius: 4px 0 0 4px; margin-right: -5px; }
+.mc-item.span-mid, .mc-ev.span-mid { border-radius: 0; margin: 0 -5px; }
+.mc-item.span-end, .mc-ev.span-end { border-radius: 0 4px 4px 0; margin-left: -5px; }
+.mc-item.span-mid, .mc-item.span-end, .mc-ev.span-mid, .mc-ev.span-end { color: color-mix(in srgb, var(--pc-fg, var(--event)) 70%, transparent); }
+.span-tag { color: var(--accent); }
+.period-note { margin: -4px 0 0 52px; font-size: 12px; color: var(--accent); }
+.period-note:empty { display: none; }
+.pop label.pop-title { display: flex; flex-direction: column; gap: 4px; }
+
 /* 新規登録ボタン */
 .new-btn { border: 0; background: var(--accent); color: #fff; font-weight: 600; font-size: 13px; padding: 4px 12px; border-radius: 6px; }
 .new-btn:hover { filter: brightness(1.1); }

@@ -70,6 +70,8 @@ export async function addTask(fields) {
     id: uid(), title: fields.title || '(無題)', notes: fields.notes || '',
     tags: fields.tags || [], priority: fields.priority || 0,
     date: fields.date || null, time: fields.time || null, duration: fields.duration || null,
+    endDate: fields.date && fields.endDate > fields.date ? fields.endDate : null,
+    endTime: fields.date && fields.endDate > fields.date ? fields.endTime || null : null,
     status: fields.status || null, props: fields.props || {},
     done: fields.status === DONE_STATUS, deleted: false, createdAt: now, updatedAt: now,
     gcalEventId: null, syncState: 'local',

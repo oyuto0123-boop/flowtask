@@ -38,6 +38,8 @@
       <input name="title" class="title-input" required autocomplete="off" placeholder="タイトル" />
       <div class="field"><span class="lbl">状態</span><div class="chips" data-chips="status"></div></div>
       <div class="field"><span class="lbl">日付</span><div class="chips" data-chips="date"></div></div>
+      <div class="field"><span class="lbl">期間</span><div class="chips" data-chips="span"></div></div>
+      <p class="period-note" id="period-note"></p>
       <div class="field"><span class="lbl">時刻</span><div class="chips" data-chips="time"></div></div>
       <div class="field"><span class="lbl">所要</span>
         <div class="stepper">
@@ -52,8 +54,12 @@
       <details class="notes"><summary>メモ・詳細</summary>
         <textarea name="notes" rows="3" placeholder="メモ"></textarea>
         <div class="row">
-          <label>日付を指定<input name="date" type="date" /></label>
-          <label>時刻を指定<input name="time" type="time" step="300" /></label>
+          <label>開始日<input name="date" type="date" /></label>
+          <label>開始時刻<input name="time" type="time" step="300" /></label>
+        </div>
+        <div class="row">
+          <label>終了日<input name="endDate" type="date" /></label>
+          <label>終了時刻<input name="endTime" type="time" step="300" /></label>
           <label>新しいタグ<input name="newtag" placeholder="Enterで追加" autocomplete="off" /></label>
         </div>
       </details>
